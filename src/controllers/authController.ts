@@ -10,12 +10,10 @@ import { AuthRequest } from '../middleware/authMiddleware.js';
 
 const googleClient = new OAuth2Client();
 
-// Generate random 6-digit numeric OTP
 function generateOtp(): string {
   return Math.floor(100000 + Math.random() * 900000).toString();
 }
 
-// Generate JWT token
 export function generateToken(
   userId: string,
   email: string,
@@ -33,8 +31,7 @@ export function generateToken(
 
 /**
  * Step 1: Request OTP
- * Stores email & OTP temporarily in Redis (10-min expiration).
- * Email is NOT written to PostgreSQL yet!
+ * Stores email & OTP temporarily in Redis with 10-min expiration
  */
 export async function sendOtp(req: Request, res: Response): Promise<void> {
   try {
@@ -56,10 +53,8 @@ export async function sendOtp(req: Request, res: Response): Promise<void> {
       attempts: 0,
     });
 
-    // Save in Redis (10-minute expiry)
     await redisCache.set(redisKey, otpPayload, 600);
 
-    // Dispatch email
     await sendOtpEmail(normalizedEmail, otp);
 
     res.status(200).json({
@@ -119,7 +114,6 @@ export async function verifyOtp(req: Request, res: Response): Promise<void> {
     // OTP Verified! Delete temporary code from Redis
     await redisCache.del(redisKey);
 
-    // NOW save / update user directly in PostgreSQL via Prisma!
     let user = await prisma.user.findUnique({
       where: { email: normalizedEmail },
     });
@@ -269,9 +263,9 @@ export async function googleAuth(req: Request, res: Response): Promise<void> {
   }
 }
 
-/**
+/*
  * Get current authenticated user details
- */
+*/
 export async function getCurrentUser(req: AuthRequest, res: Response): Promise<void> {
   try {
     if (!req.user?.userId) {

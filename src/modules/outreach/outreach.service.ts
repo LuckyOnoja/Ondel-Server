@@ -19,7 +19,7 @@ export class OutreachService {
   private static transporter = nodemailer.createTransport({
     host: env.SMTP_HOST,
     port: env.SMTP_PORT,
-    secure: env.SMTP_PORT === 465, // true for port 465, false for 587
+    secure: env.SMTP_PORT === 465,
     auth: {
       user: env.SMTP_USER,
       pass: env.SMTP_PASS,
@@ -53,7 +53,7 @@ export class OutreachService {
     });
 
     const fromAddress = `"${env.SMTP_FROM_NAME}" <${env.SMTP_USER}>`;
-    const replyToAddress = env.SMTP_USER; // Valid direct email address so curator replies deliver cleanly without bouncing
+    const replyToAddress = env.SMTP_USER;
 
     try {
       await this.transporter.sendMail({

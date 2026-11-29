@@ -16,18 +16,15 @@ const redis_js_1 = require("../config/redis.js");
 const mailer_js_1 = require("../config/mailer.js");
 const env_js_1 = require("../config/env.js");
 const googleClient = new google_auth_library_1.OAuth2Client();
-// Generate random 6-digit numeric OTP
 function generateOtp() {
     return Math.floor(100000 + Math.random() * 900000).toString();
 }
-// Generate JWT token
 function generateToken(userId, email, authProvider, isAdmin = false, isCurator = false, role = 'MEMBER') {
     return jsonwebtoken_1.default.sign({ userId, email, authProvider, isAdmin, isCurator, role }, env_js_1.env.JWT_SECRET, { expiresIn: env_js_1.env.JWT_EXPIRES_IN });
 }
 /**
  * Step 1: Request OTP
- * Stores email & OTP temporarily in Redis (10-min expiration).
- * Email is NOT written to PostgreSQL yet!
+ * Stores email & OTP temporarily in Redis with 10-min expiration
  */
 async function sendOtp(req, res) {
     try {
@@ -45,9 +42,7 @@ async function sendOtp(req, res) {
             createdAt: Date.now(),
             attempts: 0,
         });
-        // Save in Redis (10-minute expiry)
         await redis_js_1.redisCache.set(redisKey, otpPayload, 600);
-        // Dispatch email
         await (0, mailer_js_1.sendOtpEmail)(normalizedEmail, otp);
         res.status(200).json({
             success: true,
@@ -98,7 +93,6 @@ async function verifyOtp(req, res) {
         }
         // OTP Verified! Delete temporary code from Redis
         await redis_js_1.redisCache.del(redisKey);
-        // NOW save / update user directly in PostgreSQL via Prisma!
         let user = await prisma_js_1.prisma.user.findUnique({
             where: { email: normalizedEmail },
         });
@@ -241,9 +235,9 @@ async function googleAuth(req, res) {
         res.status(500).json({ success: false, message: 'Internal server error processing Google Auth' });
     }
 }
-/**
+/*
  * Get current authenticated user details
- */
+*/
 async function getCurrentUser(req, res) {
     try {
         if (!req.user?.userId) {

@@ -12,7 +12,7 @@ class OutreachService {
     static transporter = nodemailer_1.default.createTransport({
         host: env_1.env.SMTP_HOST,
         port: env_1.env.SMTP_PORT,
-        secure: env_1.env.SMTP_PORT === 465, // true for port 465, false for 587
+        secure: env_1.env.SMTP_PORT === 465,
         auth: {
             user: env_1.env.SMTP_USER,
             pass: env_1.env.SMTP_PASS,
@@ -40,7 +40,7 @@ class OutreachService {
             footerText: 'Direct music promotion outreach via Ondel Platform.',
         });
         const fromAddress = `"${env_1.env.SMTP_FROM_NAME}" <${env_1.env.SMTP_USER}>`;
-        const replyToAddress = env_1.env.SMTP_USER; // Valid direct email address so curator replies deliver cleanly without bouncing
+        const replyToAddress = env_1.env.SMTP_USER;
         try {
             await this.transporter.sendMail({
                 from: fromAddress,

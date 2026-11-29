@@ -302,20 +302,12 @@ async function submitWaitlist(req, res) {
                     data: {
                         artistId: artist.id,
                         title: inferredTitle,
-                        genre: 'Afrobeats',
+                        genre: '',
                         audioUrl: demoUrl ? String(demoUrl) : null,
                         epkUrl: spotifyLink || appleMusicLink || null,
                         metadata: {
                             source: 'WAITLIST_SUBMISSION',
                             submissionId: submission.id,
-                            scrutinizedAt: new Date().toISOString(),
-                            aiScrutinizer: {
-                                bpm: 112,
-                                key: 'C Major',
-                                energy: 8,
-                                danceability: 0.85,
-                                status: 'PASSED',
-                            },
                         },
                     },
                 });
@@ -985,21 +977,14 @@ async function getAdminSongs(req, res) {
             submissionSongMap.set(sub.id, {
                 id: sub.id,
                 title,
-                genre: 'Afrobeats',
+                genre: '',
                 subgenres: [],
-                bpm: 112,
+                bpm: null,
                 audioUrl: sub.demoUrl || null,
                 epkUrl: sub.spotifyLink || sub.appleMusicLink || null,
                 metadata: {
                     source: 'WAITLIST_SUBMISSION',
                     submissionId: sub.id,
-                    aiScrutinizer: {
-                        bpm: 112,
-                        key: 'C Major',
-                        energy: 8,
-                        danceability: 0.85,
-                        status: 'PASSED',
-                    },
                 },
                 createdAt: sub.createdAt,
                 artistName: sub.artistName,
@@ -1021,20 +1006,21 @@ async function getAdminSongs(req, res) {
                     bpm: s.bpm || s.metadata?.aiScrutinizer?.bpm || existing.bpm,
                     audioUrl: s.audioUrl || existing.audioUrl,
                     epkUrl: s.epkUrl || existing.epkUrl,
+                    metadata: s.metadata || existing.metadata,
                 });
             }
             else {
                 submissionSongMap.set(s.id, {
                     id: s.id,
                     title: s.title,
-                    genre: s.genre,
+                    genre: s.genre || '',
                     subgenres: s.subgenres,
-                    bpm: s.bpm || s.metadata?.aiScrutinizer?.bpm || 112,
+                    bpm: s.bpm || s.metadata?.aiScrutinizer?.bpm || null,
                     audioUrl: s.audioUrl,
                     epkUrl: s.epkUrl,
                     metadata: s.metadata,
                     createdAt: s.createdAt,
-                    artistName: s.artist?.name || s.artist?.user?.name || 'Waitlist Artist',
+                    artistName: s.artist?.name || s.artist?.user?.name || 'Artist',
                     uploaderEmail: s.artist?.user?.email || 'N/A',
                     uploaderName: s.artist?.user?.name || s.artist?.name || 'N/A',
                     projectName: 'Waitlist Onboarding',

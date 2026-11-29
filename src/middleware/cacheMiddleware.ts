@@ -1,10 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { redisCache } from '../config/redis.js';
 
-/**
- * Express middleware to cache GET responses in Upstash Redis.
- * @param ttlSeconds Cache expiration time in seconds (default: 60s)
- */
 export function cacheResponse(ttlSeconds = 60) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     // Only cache GET requests

@@ -5,7 +5,6 @@ const prisma_1 = require("../../config/prisma");
 class LeadRepository {
     static async create(data) {
         const { contactPoints, tags, ...leadData } = data;
-        // 1. Deduplicate contact points against DB
         const newContactPoints = [];
         for (const cp of contactPoints) {
             const normalized = cp.value.trim().toLowerCase();
@@ -28,7 +27,6 @@ class LeadRepository {
                 });
             }
         }
-        // If all contact points already exist in DB, skip creating duplicate lead
         if (newContactPoints.length === 0) {
             throw new Error('DUPLICATE_CONTACT_POINTS');
         }

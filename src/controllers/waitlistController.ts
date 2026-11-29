@@ -73,7 +73,7 @@ export async function requestInvite(req: Request, res: Response): Promise<void> 
         stepName: 'REQUEST_INVITE_CLICKED',
         metadata: { email: trimmedEmail, variant },
       },
-    }).catch(() => {});
+    }).catch(() => { });
 
     res.status(200).json({
       success: true,
@@ -164,7 +164,7 @@ export async function saveStepDraft(req: Request, res: Response): Promise<void> 
           stepName: String(stepName || `STEP_${step}`),
           metadata: incomingData,
         },
-      }).catch(() => {});
+      }).catch(() => { });
     }
 
     res.status(200).json({ success: true, draft });
@@ -282,8 +282,8 @@ export async function submitWaitlist(req: Request, res: Response): Promise<void>
     const inferredTitle = audioFileName
       ? String(audioFileName).replace(/\.[^/.]+$/, '')
       : String(finalGoldmine).length < 40
-      ? String(finalGoldmine)
-      : `${String(finalArtist)} Release`;
+        ? String(finalGoldmine)
+        : `${String(finalArtist)} Release`;
 
     // Auto-create/link User, Artist & Song in DB so songs show up directly on the /releases page!
     try {
@@ -307,7 +307,7 @@ export async function submitWaitlist(req: Request, res: Response): Promise<void>
       }
 
       // Delete waitlist draft if exists for user upon submission
-      await prisma.waitlistDraft.deleteMany({ where: { userId: user.id } }).catch(() => {});
+      await prisma.waitlistDraft.deleteMany({ where: { userId: user.id } }).catch(() => { });
 
       let artist = await prisma.artist.findFirst({
         where: { userId: user.id },
@@ -338,20 +338,12 @@ export async function submitWaitlist(req: Request, res: Response): Promise<void>
           data: {
             artistId: artist.id,
             title: inferredTitle,
-            genre: 'Afrobeats',
+            genre: '',
             audioUrl: demoUrl ? String(demoUrl) : null,
             epkUrl: spotifyLink || appleMusicLink || null,
             metadata: {
               source: 'WAITLIST_SUBMISSION',
               submissionId: submission.id,
-              scrutinizedAt: new Date().toISOString(),
-              aiScrutinizer: {
-                bpm: 112,
-                key: 'C Major',
-                energy: 8,
-                danceability: 0.85,
-                status: 'PASSED',
-              },
             },
           },
         });
@@ -1101,21 +1093,14 @@ export async function getAdminSongs(req: AuthRequest, res: Response): Promise<vo
       submissionSongMap.set(sub.id, {
         id: sub.id,
         title,
-        genre: 'Afrobeats',
+        genre: '',
         subgenres: [],
-        bpm: 112,
+        bpm: null,
         audioUrl: sub.demoUrl || null,
         epkUrl: sub.spotifyLink || sub.appleMusicLink || null,
         metadata: {
           source: 'WAITLIST_SUBMISSION',
           submissionId: sub.id,
-          aiScrutinizer: {
-            bpm: 112,
-            key: 'C Major',
-            energy: 8,
-            danceability: 0.85,
-            status: 'PASSED',
-          },
         },
         createdAt: sub.createdAt,
         artistName: sub.artistName,
@@ -1138,19 +1123,20 @@ export async function getAdminSongs(req: AuthRequest, res: Response): Promise<vo
           bpm: s.bpm || (s.metadata as any)?.aiScrutinizer?.bpm || existing.bpm,
           audioUrl: s.audioUrl || existing.audioUrl,
           epkUrl: s.epkUrl || existing.epkUrl,
+          metadata: s.metadata || existing.metadata,
         });
       } else {
         submissionSongMap.set(s.id, {
           id: s.id,
           title: s.title,
-          genre: s.genre,
+          genre: s.genre || '',
           subgenres: s.subgenres,
-          bpm: s.bpm || (s.metadata as any)?.aiScrutinizer?.bpm || 112,
+          bpm: s.bpm || (s.metadata as any)?.aiScrutinizer?.bpm || null,
           audioUrl: s.audioUrl,
           epkUrl: s.epkUrl,
           metadata: s.metadata,
           createdAt: s.createdAt,
-          artistName: s.artist?.name || s.artist?.user?.name || 'Waitlist Artist',
+          artistName: s.artist?.name || s.artist?.user?.name || 'Artist',
           uploaderEmail: s.artist?.user?.email || 'N/A',
           uploaderName: s.artist?.user?.name || s.artist?.name || 'N/A',
           projectName: 'Waitlist Onboarding',

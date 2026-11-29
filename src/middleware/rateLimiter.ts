@@ -9,16 +9,23 @@ interface RateLimitOptions {
 
 /**
  * Custom Redis-backed rate limiter middleware.
- * Prevents brute-force attacks, spam OTPs, and rapid duplicate logins.
+ * Prevents OTP spam and rapid duplicate logins.
  */
 export function createRateLimiter(options: RateLimitOptions) {
   const { windowSeconds, maxRequests, keyPrefix = 'rl' } = options;
 
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const clientIp = (req.headers['x-forwarded-for'] as string || req.ip || '127.0.0.1').split(',')[0].trim();
-      const identifier = req.body?.email ? `${clientIp}:${req.body.email.toLowerCase().trim()}` : clientIp;
-      
+      const rawForwarded = req.headers['x-forwarded-for'];
+      const forwardedIp = Array.isArray(rawForwarded) ? rawForwarded[0] : rawForwarded;
+      const clientIp = (forwardedIp || req.ip || '').split(',')[0].trim();
+      const email = typeof req.body?.email === 'string' ? req.body.email.toLowerCase().trim() : '';
+      const identifier = [clientIp, email].filter(Boolean).join(':');
+      if (!identifier) {
+        next();
+        return;
+      }
+
       const redisKey = `${keyPrefix}:${identifier}`;
 
       // Increment count in Redis

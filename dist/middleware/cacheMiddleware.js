@@ -2,10 +2,6 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.cacheResponse = cacheResponse;
 const redis_js_1 = require("../config/redis.js");
-/**
- * Express middleware to cache GET responses in Upstash Redis.
- * @param ttlSeconds Cache expiration time in seconds (default: 60s)
- */
 function cacheResponse(ttlSeconds = 60) {
     return async (req, res, next) => {
         // Only cache GET requests
