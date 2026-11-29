@@ -8,8 +8,8 @@ import EssentiaWasm from 'essentia.js/dist/essentia-wasm.umd.js';
 export interface EssentiaAudioFeatures {
   bpm?: number;
   key?: string;
-  danceability?: number; // 0.0 - 1.0
-  energy?: number;       // 0.0 - 1.0
+  danceability?: number;
+  energy?: number;
   loudnessDb?: number;
   genreProbabilities?: Record<string, number>;
   rawConfidence?: number;
