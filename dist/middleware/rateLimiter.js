@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.loginRateLimiter = exports.otpRateLimiter = void 0;
+exports.vaultStepUpVerifyLimiter = exports.vaultStepUpSendLimiter = exports.loginRateLimiter = exports.otpRateLimiter = void 0;
 exports.createRateLimiter = createRateLimiter;
 const redis_js_1 = require("../config/redis.js");
 /**
@@ -15,7 +15,8 @@ function createRateLimiter(options) {
             const forwardedIp = Array.isArray(rawForwarded) ? rawForwarded[0] : rawForwarded;
             const clientIp = (forwardedIp || req.ip || '').split(',')[0].trim();
             const email = typeof req.body?.email === 'string' ? req.body.email.toLowerCase().trim() : '';
-            const identifier = [clientIp, email].filter(Boolean).join(':');
+            const userId = typeof req.user?.userId === 'string' ? req.user.userId : '';
+            const identifier = [clientIp, userId || email].filter(Boolean).join(':');
             if (!identifier) {
                 next();
                 return;
@@ -58,4 +59,14 @@ exports.loginRateLimiter = createRateLimiter({
     windowSeconds: 15 * 60, // 15 minutes
     maxRequests: 10, // Max 10 login attempts per 15 minutes
     keyPrefix: 'rl:login',
+});
+exports.vaultStepUpSendLimiter = createRateLimiter({
+    windowSeconds: 15 * 60, // 15 minutes
+    maxRequests: 8, // Max 8 Vault step-up emails per 15 minutes
+    keyPrefix: 'rl:vault-otp',
+});
+exports.vaultStepUpVerifyLimiter = createRateLimiter({
+    windowSeconds: 15 * 60, // 15 minutes
+    maxRequests: 15, // Max 15 Vault code verification attempts per 15 minutes
+    keyPrefix: 'rl:vault-verify',
 });

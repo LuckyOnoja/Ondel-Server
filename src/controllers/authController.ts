@@ -1,17 +1,28 @@
+import crypto from 'crypto';
 import { Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { OAuth2Client } from 'google-auth-library';
 import axios from 'axios';
 import { prisma } from '../config/prisma.js';
 import { redisCache } from '../config/redis.js';
-import { sendOtpEmail } from '../config/mailer.js';
+import { sendOtpEmail, sendVaultStepUpEmail } from '../config/mailer.js';
 import { env } from '../config/env.js';
 import { AuthRequest } from '../middleware/authMiddleware.js';
 
 const googleClient = new OAuth2Client();
 
+const VAULT_OTP_TTL_SECONDS = 600; // 10 minutes
+const VAULT_VERIFIED_TTL_SECONDS = 1800; // 30 minutes
+
 function generateOtp(): string {
-  return Math.floor(100000 + Math.random() * 900000).toString();
+  return crypto.randomInt(100000, 1000000).toString();
+}
+
+function safeEqualCode(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
 }
 
 export function generateToken(
@@ -305,5 +316,201 @@ export async function getCurrentUser(req: AuthRequest, res: Response): Promise<v
   } catch (error: any) {
     console.error('[getCurrentUser error]:', error);
     res.status(500).json({ success: false, message: 'Server error fetching user profile' });
+  }
+}
+
+/**
+ * Vault Step-Up Status
+ * Checks whether the signed-in user already confirmed their identity within the last 30 minutes.
+ */
+export async function getVaultStepUpStatus(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true },
+    });
+
+    if (!user) {
+      res.status(404).json({ success: false, message: 'User not found' });
+      return;
+    }
+
+    const raw = await redisCache.get(`vault_verified:${user.id}`);
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as { verifiedAt?: number; expiresAt?: number };
+        if (parsed.expiresAt && parsed.expiresAt > Date.now()) {
+          res.status(200).json({
+            success: true,
+            verified: true,
+            verifiedAt: parsed.verifiedAt ?? null,
+            expiresAt: parsed.expiresAt,
+            email: user.email,
+          });
+          return;
+        }
+      } catch {
+        /* ignore malformed cache entry */
+      }
+    }
+
+    res.status(200).json({
+      success: true,
+      verified: false,
+      verifiedAt: null,
+      expiresAt: null,
+      email: user.email,
+    });
+  } catch (error: any) {
+    console.error('[getVaultStepUpStatus error]:', error);
+    res.status(500).json({ success: false, message: 'Failed to check Vault verification status' });
+  }
+}
+
+/**
+ * Vault Step-Up Send Code
+ * Emails a dedicated 6-digit security code to the signed-in user's account email
+ * before downloading or sharing a file from their Vault.
+ */
+export async function sendVaultStepUpCode(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true },
+    });
+
+    if (!user?.email) {
+      res.status(404).json({ success: false, message: 'No email address found for your account' });
+      return;
+    }
+
+    const action =
+      typeof req.body?.action === 'string' && req.body.action.trim()
+        ? req.body.action.trim().slice(0, 140)
+        : undefined;
+
+    const otp = generateOtp();
+    const redisKey = `vault_otp:${user.id}`;
+    const payload = JSON.stringify({
+      otp,
+      email: user.email.toLowerCase().trim(),
+      createdAt: Date.now(),
+      attempts: 0,
+    });
+
+    await redisCache.set(redisKey, payload, VAULT_OTP_TTL_SECONDS);
+
+    const delivered = await sendVaultStepUpEmail(user.email, otp, action);
+    if (!delivered) {
+      await redisCache.del(redisKey);
+      res.status(502).json({
+        success: false,
+        message: 'Couldn’t deliver the verification email right now. Please try again in a moment.',
+      });
+      return;
+    }
+
+    res.status(200).json({
+      success: true,
+      message: 'Verification code sent to your email',
+      email: user.email,
+      expiresInSeconds: VAULT_OTP_TTL_SECONDS,
+    });
+  } catch (error: any) {
+    console.error('[sendVaultStepUpCode error]:', error);
+    res.status(500).json({ success: false, message: 'Failed to send Vault verification code' });
+  }
+}
+
+/**
+ * Vault Step-Up Verify Code
+ * Confirms the 6-digit code and unlocks Vault downloads/links for 30 minutes
+ * without touching or rotating the user's primary login session.
+ */
+export async function verifyVaultStepUpCode(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    const rawCode = req.body?.code ?? req.body?.otp;
+    const submitted = typeof rawCode === 'string' || typeof rawCode === 'number'
+      ? String(rawCode).trim()
+      : '';
+
+    if (!/^\d{6}$/.test(submitted)) {
+      res.status(400).json({ success: false, message: 'Enter all 6 digits from your email.' });
+      return;
+    }
+
+    const redisKey = `vault_otp:${userId}`;
+    const cached = await redisCache.get(redisKey);
+
+    if (!cached) {
+      res.status(400).json({
+        success: false,
+        message: 'That code has expired or wasn’t requested. Send a new code to try again.',
+      });
+      return;
+    }
+
+    const parsed = JSON.parse(cached) as { otp: string; createdAt?: number; attempts?: number };
+
+    if (!safeEqualCode(parsed.otp, submitted)) {
+      const nextAttempts = (parsed.attempts || 0) + 1;
+      if (nextAttempts >= 5) {
+        await redisCache.del(redisKey);
+        res.status(400).json({
+          success: false,
+          message: 'Too many incorrect attempts. Please request a new code.',
+        });
+        return;
+      }
+      await redisCache.set(
+        redisKey,
+        JSON.stringify({ ...parsed, attempts: nextAttempts }),
+        VAULT_OTP_TTL_SECONDS
+      );
+      res.status(400).json({
+        success: false,
+        message: 'That code didn’t match. Double-check it, or send a new one.',
+      });
+      return;
+    }
+
+    await redisCache.del(redisKey);
+
+    const verifiedAt = Date.now();
+    const expiresAt = verifiedAt + VAULT_VERIFIED_TTL_SECONDS * 1000;
+    await redisCache.set(
+      `vault_verified:${userId}`,
+      JSON.stringify({ verifiedAt, expiresAt }),
+      VAULT_VERIFIED_TTL_SECONDS
+    );
+
+    res.status(200).json({
+      success: true,
+      verified: true,
+      verifiedAt,
+      expiresAt,
+      message: 'Vault access confirmed for 30 minutes',
+    });
+  } catch (error: any) {
+    console.error('[verifyVaultStepUpCode error]:', error);
+    res.status(500).json({ success: false, message: 'Failed to verify Vault code' });
   }
 }

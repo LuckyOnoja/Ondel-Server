@@ -4,6 +4,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.sendOtpEmail = sendOtpEmail;
+exports.sendVaultStepUpEmail = sendVaultStepUpEmail;
 exports.sendWaitlistConfirmationEmail = sendWaitlistConfirmationEmail;
 exports.sendStrategyDeliveredEmail = sendStrategyDeliveredEmail;
 exports.sendWeeklyOpportunityEmail = sendWeeklyOpportunityEmail;
@@ -62,6 +63,63 @@ async function sendOtpEmail(toEmail, otp) {
     catch (error) {
         console.error(`❌ [Mailer Error] Failed to send email to ${toEmail}:`, error);
         console.log(`🔑 Fallback OTP for ${toEmail}: ${otp}`);
+        return false;
+    }
+}
+function escapeHtml(text) {
+    return text
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+async function sendVaultStepUpEmail(toEmail, otp, actionLabel) {
+    const isConfigured = Boolean(env_js_1.env.SMTP_USER && env_js_1.env.SMTP_PASS);
+    const safeAction = actionLabel?.trim()
+        ? escapeHtml(actionLabel.trim().slice(0, 140))
+        : 'download or share a file from your Vault';
+    if (!isConfigured) {
+        console.log(`
+  =============================================================
+  🔐 [DEVELOPMENT MAIL] Vault Step-Up Code for ${toEmail}: ${otp}
+  Action: ${actionLabel || 'Vault download / share'}
+  (Add real SMTP_PASS to .env to deliver real emails)
+  =============================================================
+    `);
+        return true;
+    }
+    const formattedOtp = otp.split('').join(' ');
+    const html = (0, email_template_js_1.buildOndelEmailTemplate)({
+        badgeText: 'VAULT SECURITY',
+        title: 'Confirm it’s you',
+        subtitle: 'Vault Verification Code',
+        bodyHtml: `
+      <p style="margin: 0 0 20px 0; font-size: 15px; line-height: 1.6; color: #27272a;">
+        You requested to <strong>${safeAction}</strong> in your <strong>Ondel Vault</strong>. Enter the 6-digit code below to confirm it’s you:
+      </p>
+
+      <div class="email-otp-box" style="background-color: #f4f4f5; border: 1px solid #e4e4e7; border-radius: 8px; padding: 24px 16px; text-align: center; margin: 24px 0; overflow-x: auto;">
+        <span class="email-otp-text" style="font-size: 28px; font-weight: 800; letter-spacing: 6px; font-family: 'SF Mono', Consolas, Monaco, monospace; color: #09090b; display: inline-block; white-space: nowrap;">${formattedOtp}</span>
+      </div>
+
+      <p class="email-muted" style="margin: 0; font-size: 13px; line-height: 1.5; color: #71717a;">
+        This code expires in 10 minutes. Once confirmed, Vault downloads and share links won’t ask again for 30 minutes. If you didn’t request this, you can safely ignore this email.
+      </p>
+    `,
+    });
+    try {
+        await transporter.sendMail({
+            from: getFromAddress('Ondel Vault'),
+            to: toEmail,
+            subject: `Your Ondel Vault Code: ${otp}`,
+            html,
+        });
+        console.log(`✅ [Mailer] Sent Vault Step-Up code successfully to ${toEmail}`);
+        return true;
+    }
+    catch (error) {
+        console.error(`❌ [Mailer Error] Failed to send Vault Step-Up email to ${toEmail}:`, error);
         return false;
     }
 }

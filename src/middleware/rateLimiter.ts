@@ -20,7 +20,8 @@ export function createRateLimiter(options: RateLimitOptions) {
       const forwardedIp = Array.isArray(rawForwarded) ? rawForwarded[0] : rawForwarded;
       const clientIp = (forwardedIp || req.ip || '').split(',')[0].trim();
       const email = typeof req.body?.email === 'string' ? req.body.email.toLowerCase().trim() : '';
-      const identifier = [clientIp, email].filter(Boolean).join(':');
+      const userId = typeof (req as any).user?.userId === 'string' ? (req as any).user.userId : '';
+      const identifier = [clientIp, userId || email].filter(Boolean).join(':');
       if (!identifier) {
         next();
         return;
@@ -70,4 +71,16 @@ export const loginRateLimiter = createRateLimiter({
   windowSeconds: 15 * 60, // 15 minutes
   maxRequests: 10,        // Max 10 login attempts per 15 minutes
   keyPrefix: 'rl:login',
+});
+
+export const vaultStepUpSendLimiter = createRateLimiter({
+  windowSeconds: 15 * 60, // 15 minutes
+  maxRequests: 8,         // Max 8 Vault step-up emails per 15 minutes
+  keyPrefix: 'rl:vault-otp',
+});
+
+export const vaultStepUpVerifyLimiter = createRateLimiter({
+  windowSeconds: 15 * 60, // 15 minutes
+  maxRequests: 15,        // Max 15 Vault code verification attempts per 15 minutes
+  keyPrefix: 'rl:vault-verify',
 });

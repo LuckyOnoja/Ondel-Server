@@ -37,24 +37,52 @@ if (env.REDIS_URL) {
 }
 
 /**
- * Unified Redis helper that works across HTTP (Upstash REST) or TCP (ioredis).
- * Ensures your caching, rate-limiting, and OTP storage are zero-downtime!
+ * In-memory TTL fallback used only if neither Upstash REST nor TCP Redis
+ * is configured or reachable, ensuring OTP & step-up verification never
+ * silently drops in local or transient-outage environments.
+ */
+const memoryStore = new Map<string, { value: string; expiresAt?: number }>();
+
+function memGet(key: string): string | null {
+  const entry = memoryStore.get(key);
+  if (!entry) return null;
+  if (entry.expiresAt && Date.now() > entry.expiresAt) {
+    memoryStore.delete(key);
+    return null;
+  }
+  return entry.value;
+}
+
+function memSet(key: string, value: string, ttlSeconds?: number): void {
+  memoryStore.set(key, {
+    value,
+    expiresAt: ttlSeconds ? Date.now() + ttlSeconds * 1000 : undefined,
+  });
+}
+
+/**
+ * Unified Redis helper that works across HTTP (Upstash REST) or TCP (ioredis),
+ * with an automatic in-memory TTL fallback if Redis is unavailable.
  */
 export const redisCache = {
   async get(key: string): Promise<string | null> {
     try {
       if (upstashRedis) {
         const val = await upstashRedis.get<string | object>(key);
-        if (val === null || val === undefined) return null;
-        return typeof val === 'object' ? JSON.stringify(val) : String(val);
+        if (val !== null && val !== undefined) {
+          return typeof val === 'object' ? JSON.stringify(val) : String(val);
+        }
+        return memGet(key);
       }
       if (ioRedisClient) {
-        return await ioRedisClient.get(key);
+        const val = await ioRedisClient.get(key);
+        if (val !== null) return val;
+        return memGet(key);
       }
     } catch (err) {
       console.error(`[Redis GET error] for key ${key}:`, err);
     }
-    return null;
+    return memGet(key);
   },
 
   async set(key: string, value: string, ttlSeconds?: number): Promise<boolean> {
@@ -65,6 +93,7 @@ export const redisCache = {
         } else {
           await upstashRedis.set(key, value);
         }
+        memoryStore.delete(key);
         return true;
       }
       if (ioRedisClient) {
@@ -73,15 +102,18 @@ export const redisCache = {
         } else {
           await ioRedisClient.set(key, value);
         }
+        memoryStore.delete(key);
         return true;
       }
     } catch (err) {
       console.error(`[Redis SET error] for key ${key}:`, err);
     }
-    return false;
+    memSet(key, value, ttlSeconds);
+    return true;
   },
 
   async del(key: string): Promise<boolean> {
+    memoryStore.delete(key);
     try {
       if (upstashRedis) {
         await upstashRedis.del(key);
@@ -94,7 +126,7 @@ export const redisCache = {
     } catch (err) {
       console.error(`[Redis DEL error] for key ${key}:`, err);
     }
-    return false;
+    return true;
   },
 
   async incr(key: string): Promise<number> {
