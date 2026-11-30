@@ -19,11 +19,11 @@ export class CampaignSchedulerService {
    */
   static startScheduler(intervalMs = 30000) {
     if (this.intervalTimer) return;
-    
-    console.log('⚡ [CampaignScheduler] Round-Robin Campaign Execution Engine Started.');
+
+    console.log('Campaign Scheduler Engine Started.');
     this.intervalTimer = setInterval(() => {
       this.processRoundRobinBatch().catch((err) => {
-        console.error('[CampaignScheduler] Execution error:', err.message);
+        console.error('Campaign Scheduler Execution error:', err.message);
       });
     }, intervalMs);
   }

@@ -9,16 +9,16 @@ async function bootstrap() {
     try {
         // Verify database connection
         await prisma_js_1.prisma.$connect();
-        console.log('✅ [PostgreSQL] Connected to database via Prisma successfully');
+        console.log('Connected to database via Prisma successfully');
         // Start background Round-Robin Campaign Scheduler Engine
         campaign_scheduler_service_1.CampaignSchedulerService.startScheduler(20000); // Poll & process micro-batches every 20s
         app_js_1.app.listen(PORT, () => {
-            console.log(`🚀 [Server] Ondel API Server running at http://localhost:${PORT}`);
-            console.log(`📡 Environment: ${env_js_1.env.NODE_ENV}`);
+            console.log(`Ondel API Server running at http://localhost:${PORT}`);
+            console.log(`Environment: ${env_js_1.env.NODE_ENV}`);
         });
     }
     catch (error) {
-        console.error('❌ [Bootstrap Error] Failed to start server:', error);
+        console.error('[Bootstrap Error] Failed to start server:', error);
         process.exit(1);
     }
 }

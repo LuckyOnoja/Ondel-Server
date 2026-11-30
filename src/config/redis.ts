@@ -25,14 +25,14 @@ if (env.REDIS_URL) {
     });
 
     ioRedisClient.on('error', (err) => {
-      console.warn('⚠️ [Redis TCP] Connection warning/error:', err.message);
+      console.warn('Redis Connection warning/error:', err.message);
     });
 
     ioRedisClient.on('connect', () => {
-      console.log('✅ [Redis TCP] Connected successfully to Upstash Redis');
+      console.log('Redis Connected successfully to Upstash Redis');
     });
   } catch (err) {
-    console.warn('⚠️ [Redis TCP] Setup error:', err);
+    console.warn('Redis Setup error:', err);
   }
 }
 
@@ -80,7 +80,7 @@ export const redisCache = {
         return memGet(key);
       }
     } catch (err) {
-      console.error(`[Redis GET error] for key ${key}:`, err);
+      console.error(`Redis GET error for key ${key}:`, err);
     }
     return memGet(key);
   },
@@ -124,7 +124,7 @@ export const redisCache = {
         return true;
       }
     } catch (err) {
-      console.error(`[Redis DEL error] for key ${key}:`, err);
+      console.error(`Redis DEL error for key ${key}:`, err);
     }
     return true;
   },
@@ -154,7 +154,7 @@ export const redisCache = {
         return true;
       }
     } catch (err) {
-      console.error(`[Redis EXPIRE error] for key ${key}:`, err);
+      console.error(`Redis EXPIRE error for key ${key}:`, err);
     }
     return false;
   },
