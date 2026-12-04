@@ -35,7 +35,7 @@ const DEFAULT_CLIENT_ORIGINS = [
   'https://www.tryondel.com',
   'https://app.tryondel.com',
   'https://admin.tryondel.com',
-  'https://curator.tryondel.com',
+  'https://curators.tryondel.com',
   'https://waitlist.tryondel.com',
   'http://localhost:5173',
   'http://localhost:5174',
