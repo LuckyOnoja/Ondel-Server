@@ -113,7 +113,7 @@ export class ProjectService {
         audioUrl: s.audioUrl || undefined,
         audioFileName: s.audioFileName || (s.metadata ? (s.metadata as any).audioFileName : undefined),
         status: 'Strategy Ready',
-        releaseDate: s.createdAt ? toIsoDate(s.createdAt) : undefined,
+        releaseDate: undefined, // songs have no release date of their own; the project's releaseTargetDate is the source of truth
         campaignsCount: s.campaigns ? s.campaigns.length : 0,
         gradient: s.gradient || GRADIENT_PRESETS[idx % GRADIENT_PRESETS.length],
         bpm: s.bpm || (s.metadata ? (s.metadata as any).estimatedBpm : undefined) || undefined,
@@ -466,7 +466,7 @@ export class ProjectService {
       audioUrl: createdSong.audioUrl || undefined,
       audioFileName: songData.audioFileName,
       status: 'Strategy Ready',
-      releaseDate: toIsoDate(createdSong.createdAt),
+      releaseDate: undefined, // songs have no release date of their own; the project's releaseTargetDate is the source of truth
       campaignsCount: 0,
       gradient: createdSong.gradient || songGradient,
     }
@@ -544,7 +544,7 @@ export class ProjectService {
       audioUrl: createdSong.audioUrl || undefined,
       audioFileName: fileName,
       status: 'Strategy Ready',
-      releaseDate: toIsoDate(createdSong.createdAt),
+      releaseDate: undefined, // songs have no release date of their own; the project's releaseTargetDate is the source of truth
       campaignsCount: 0,
       gradient: createdSong.gradient || songGradient,
     }
@@ -711,7 +711,7 @@ export class ProjectService {
           audioUrl: s.audioUrl || undefined,
           audioFileName: clean,
           status: 'Strategy Ready',
-          releaseDate: toIsoDate(s.createdAt),
+          releaseDate: undefined, // songs have no release date of their own; the project's releaseTargetDate is the source of truth
           campaignsCount: 0,
           gradient: s.gradient || undefined,
           genre: s.genre,
@@ -771,7 +771,7 @@ export class ProjectService {
       audioUrl: updated.audioUrl || undefined,
       audioFileName: (updated.metadata as any)?.audioFileName || updated.title,
       status: 'Strategy Ready',
-      releaseDate: toIsoDate(updated.createdAt),
+      releaseDate: undefined, // songs have no release date of their own; the project's releaseTargetDate is the source of truth
       campaignsCount: 0,
       gradient: updated.gradient || undefined,
       genre: updated.genre,
