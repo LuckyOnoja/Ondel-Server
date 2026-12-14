@@ -28,6 +28,24 @@ const prisma_js_1 = require("../config/prisma.js");
 const mailer_js_1 = require("../config/mailer.js");
 const cloudinary_js_1 = require("../config/cloudinary.js");
 const project_service_js_1 = require("../modules/projects/project.service.js");
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no look-alike chars (0/O, 1/I)
+/**
+ * Generate a unique 6-character access code (e.g. ONDK7R).
+ * shareToken is @unique, so we check for collisions instead of hoping for the best.
+ */
+async function generateUniqueAccessCode() {
+    for (let attempt = 0; attempt < 20; attempt++) {
+        let suffix = '';
+        for (let i = 0; i < 3; i++) {
+            suffix += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+        }
+        const code = `OND${suffix}`;
+        const existing = await prisma_js_1.prisma.waitlistSubmission.findUnique({ where: { shareToken: code } });
+        if (!existing)
+            return code;
+    }
+    throw new Error('Could not generate a unique access code');
+}
 /**
  * Public: Log step progression in the waitlist funnel
  */
@@ -231,7 +249,7 @@ async function submitWaitlist(req, res) {
         };
         const normalizedChallenge = challengeMapping[finalChallenge] || finalChallenge;
         // Generate unique 6-character access code
-        const uniqueInviteCode = 'OND' + Math.floor(100 + Math.random() * 900);
+        const uniqueInviteCode = await generateUniqueAccessCode();
         const submission = await prisma_js_1.prisma.waitlistSubmission.create({
             data: {
                 artistName: finalArtist,
@@ -317,8 +335,24 @@ async function submitWaitlist(req, res) {
         catch (linkErr) {
             console.error('⚠️ [submitWaitlist] Failed to auto-create song record for releases page:', linkErr);
         }
-        // Code email dispatch is now triggered manually from the Admin side!
-        // (sendWaitlistConfirmationEmail will be dispatched via POST /api/waitlist/admin/submissions/:id/send-code)
+        // Email the access code immediately — no admin action required.
+        // A failure here must never fail the submission; admin can still use "Resend Code".
+        let codeEmailSent = false;
+        try {
+            codeEmailSent = await (0, mailer_js_1.sendWaitlistConfirmationEmail)(userEmail, String(finalArtist), uniqueInviteCode, totalSubmissions);
+            if (codeEmailSent) {
+                await prisma_js_1.prisma.waitlistSubmission.update({
+                    where: { id: submission.id },
+                    data: { adminNotes: 'CODE_SENT' },
+                });
+            }
+            else {
+                console.error(`⚠️ [submitWaitlist] Access code email to ${userEmail} failed; admin can resend.`);
+            }
+        }
+        catch (mailErr) {
+            console.error('⚠️ [submitWaitlist] Access code email error:', mailErr);
+        }
         // Link previous step logs to this submission if sessionId provided
         if (sessionId) {
             await prisma_js_1.prisma.waitlistStepLog.updateMany({
@@ -340,6 +374,7 @@ async function submitWaitlist(req, res) {
             id: submission.id,
             position: totalSubmissions,
             inviteCode: uniqueInviteCode,
+            codeEmailSent,
             submission: {
                 id: submission.id,
                 artistName: submission.artistName,
@@ -453,7 +488,7 @@ async function getAdminSubmissions(req, res) {
         // Auto-convert any legacy UUID shareTokens to clean 6-character access codes (e.g. OND782)
         const sanitizedSubmissions = await Promise.all(submissions.map(async (s) => {
             if (!s.shareToken || s.shareToken.includes('-') || s.shareToken.length > 10) {
-                const cleanCode = 'OND' + Math.floor(100 + Math.random() * 900);
+                const cleanCode = await generateUniqueAccessCode();
                 await prisma_js_1.prisma.waitlistSubmission.update({
                     where: { id: s.id },
                     data: { shareToken: cleanCode },
@@ -801,15 +836,29 @@ async function sendWaitlistCode(req, res) {
         let accessCode = submission.shareToken ? submission.shareToken.trim().toUpperCase() : '';
         // If shareToken is a UUID (contains hyphens or is longer than 10 chars), convert to clean 6-char code (e.g. OND782)
         if (!accessCode || accessCode.includes('-') || accessCode.length > 10) {
-            accessCode = 'OND' + Math.floor(100 + Math.random() * 900);
+            accessCode = await generateUniqueAccessCode();
             await prisma_js_1.prisma.waitlistSubmission.update({
                 where: { id: submission.id },
                 data: { shareToken: accessCode },
             });
         }
         const totalSubmissions = await prisma_js_1.prisma.waitlistSubmission.count();
-        // Dispatch waitlist access code email
-        await (0, mailer_js_1.sendWaitlistConfirmationEmail)(submission.email, submission.artistName, accessCode, totalSubmissions);
+        // Dispatch waitlist access code email (used for manual resend; first send is automatic on submit)
+        const sent = await (0, mailer_js_1.sendWaitlistConfirmationEmail)(submission.email, submission.artistName, accessCode, totalSubmissions);
+        if (!sent) {
+            res.status(502).json({
+                success: false,
+                message: `Email could not be delivered to ${submission.email}. Check the SMTP settings and server logs.`,
+            });
+            return;
+        }
+        // Remember the code went out (never downgrade an already-verified entry)
+        if (submission.adminNotes !== 'VERIFIED_CODE') {
+            await prisma_js_1.prisma.waitlistSubmission.update({
+                where: { id: submission.id },
+                data: { adminNotes: 'CODE_SENT' },
+            });
+        }
         res.status(200).json({
             success: true,
             message: `Waitlist access code (${accessCode}) sent to ${submission.email}`,

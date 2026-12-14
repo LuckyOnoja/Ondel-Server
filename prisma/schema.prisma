@@ -281,6 +281,19 @@ model CalendarEvent {
   attachments Json?
   songTitle   String?
   completed   Boolean   @default(false)
+  // What the item actually is (film, pitch, show, upload, post, ...). `kind` is the legacy 6-value field.
+  itemType    String?
+  // planned | inProgress | done | skipped. "Missed" is worked out from the date.
+  status      String?
+  endDate     DateTime?
+  durationMin Int?
+  location    String?
+  people      Json?     // [{ name, role?, handle? }]
+  checklist   Json?     // [{ id, text, done }]
+  priority    String?   // low | normal | high
+  assignee    String?   // who owns it, when it isn't the artist
+  details     Json?     // type-specific: { target, budget, url, notes }
+  linkedToId  String?   // the item this one prepares for (filming -> post)
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @default(now()) @updatedAt
   project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)

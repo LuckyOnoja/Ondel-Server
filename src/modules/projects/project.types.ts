@@ -35,12 +35,51 @@ export interface ProjectCalendarEventAttachmentDto {
   source: 'upload' | 'vault'
 }
 
+export interface CalendarPersonDto {
+  name: string
+  role?: string
+  handle?: string
+}
+
+export interface CalendarChecklistItemDto {
+  id: string
+  text: string
+  done: boolean
+}
+
+/** Type-specific extras: who an outreach goes to, an ad budget, a link, free notes. */
+export interface CalendarDetailsDto {
+  target?: string
+  budget?: string
+  url?: string
+  notes?: string
+}
+
 export interface ProjectCalendarEventDto {
   id: string
   title: string
   date: string // YYYY-MM-DD
   category: 'Release' | 'Content' | 'Pitch' | 'Promo'
   kind?: 'post' | 'video' | 'conversation' | 'ads' | 'pitch' | 'release'
+  /** What it actually is — see calendar-types.ts. Older events lack it; `kind` stands in. */
+  itemType?: string
+  /** planned | inProgress | done | skipped */
+  status?: string
+  /** Last day of a multi-day item (YYYY-MM-DD). */
+  endDate?: string
+  durationMin?: number
+  location?: string
+  people?: CalendarPersonDto[]
+  checklist?: CalendarChecklistItemDto[]
+  priority?: 'low' | 'normal' | 'high'
+  assignee?: string
+  details?: CalendarDetailsDto
+  /** The item this one prepares for, e.g. the filming for a post. */
+  linkedToId?: string
+  /** Batch-add only: a temporary name other items in the same batch can point at. */
+  ref?: string
+  /** Batch-add only: the `ref` of the item this one prepares for. */
+  feedsRef?: string
   platforms?: string[]
   caption?: string
   captions?: Record<string, string>

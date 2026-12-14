@@ -4,6 +4,8 @@ exports.projectService = exports.ProjectService = exports.GRADIENT_PRESETS = voi
 const prisma_js_1 = require("../../config/prisma.js");
 const slugify_js_1 = require("../../utils/slugify.js");
 const audio_scrutinizer_service_js_1 = require("../songs/audio-scrutinizer.service.js");
+const calendar_fields_js_1 = require("./calendar-fields.js");
+const calendar_types_js_1 = require("./calendar-types.js");
 const cloudinary_js_1 = require("../../config/cloudinary.js");
 const cloudinary_service_js_1 = require("../../services/cloudinary.service.js");
 exports.GRADIENT_PRESETS = [
@@ -72,6 +74,17 @@ class ProjectService {
             date: ce.date ? toIsoDate(ce.date) : toIsoDate(new Date()),
             category: (ce.category || 'Content'),
             kind: ce.kind || undefined,
+            itemType: (0, calendar_types_js_1.isItemType)(ce.itemType) ? ce.itemType : undefined,
+            status: ce.status || (ce.completed ? 'done' : undefined),
+            endDate: ce.endDate ? toIsoDate(ce.endDate) : undefined,
+            durationMin: typeof ce.durationMin === 'number' ? ce.durationMin : undefined,
+            location: ce.location || undefined,
+            people: Array.isArray(ce.people) && ce.people.length ? ce.people : undefined,
+            checklist: Array.isArray(ce.checklist) && ce.checklist.length ? ce.checklist : undefined,
+            priority: ce.priority || undefined,
+            assignee: ce.assignee || undefined,
+            details: ce.details && typeof ce.details === 'object' && Object.keys(ce.details).length ? ce.details : undefined,
+            linkedToId: ce.linkedToId || undefined,
             platforms: Array.isArray(ce.platforms) ? ce.platforms : [],
             caption: ce.caption || undefined,
             captions: ce.captions && typeof ce.captions === 'object' ? ce.captions : undefined,
@@ -105,7 +118,7 @@ class ProjectService {
                 audioUrl: s.audioUrl || undefined,
                 audioFileName: s.audioFileName || (s.metadata ? s.metadata.audioFileName : undefined),
                 status: 'Strategy Ready',
-                releaseDate: s.createdAt ? toIsoDate(s.createdAt) : undefined,
+                releaseDate: undefined, // songs have no release date of their own; the project's releaseTargetDate is the source of truth
                 campaignsCount: s.campaigns ? s.campaigns.length : 0,
                 gradient: s.gradient || exports.GRADIENT_PRESETS[idx % exports.GRADIENT_PRESETS.length],
                 bpm: s.bpm || (s.metadata ? s.metadata.estimatedBpm : undefined) || undefined,
@@ -398,7 +411,7 @@ class ProjectService {
             audioUrl: createdSong.audioUrl || undefined,
             audioFileName: songData.audioFileName,
             status: 'Strategy Ready',
-            releaseDate: toIsoDate(createdSong.createdAt),
+            releaseDate: undefined, // songs have no release date of their own; the project's releaseTargetDate is the source of truth
             campaignsCount: 0,
             gradient: createdSong.gradient || songGradient,
         };
@@ -462,7 +475,7 @@ class ProjectService {
             audioUrl: createdSong.audioUrl || undefined,
             audioFileName: fileName,
             status: 'Strategy Ready',
-            releaseDate: toIsoDate(createdSong.createdAt),
+            releaseDate: undefined, // songs have no release date of their own; the project's releaseTargetDate is the source of truth
             campaignsCount: 0,
             gradient: createdSong.gradient || songGradient,
         };
@@ -593,7 +606,7 @@ class ProjectService {
                     audioUrl: s.audioUrl || undefined,
                     audioFileName: clean,
                     status: 'Strategy Ready',
-                    releaseDate: toIsoDate(s.createdAt),
+                    releaseDate: undefined, // songs have no release date of their own; the project's releaseTargetDate is the source of truth
                     campaignsCount: 0,
                     gradient: s.gradient || undefined,
                     genre: s.genre,
@@ -645,7 +658,7 @@ class ProjectService {
             audioUrl: updated.audioUrl || undefined,
             audioFileName: updated.metadata?.audioFileName || updated.title,
             status: 'Strategy Ready',
-            releaseDate: toIsoDate(updated.createdAt),
+            releaseDate: undefined, // songs have no release date of their own; the project's releaseTargetDate is the source of truth
             campaignsCount: 0,
             gradient: updated.gradient || undefined,
             genre: updated.genre,
@@ -729,6 +742,9 @@ class ProjectService {
         });
         if (!project)
             throw new Error('Project not found in database');
+        if (eventData.linkedToId)
+            await this.assertValidLink(project.id, null, eventData.linkedToId);
+        const typed = (0, calendar_fields_js_1.buildCalendarFields)(eventData, null, parseIsoDay);
         const createdEvent = await prisma_js_1.prisma.calendarEvent.create({
             data: {
                 projectId: project.id,
@@ -750,9 +766,32 @@ class ProjectService {
                 attachments: eventData.attachments ? eventData.attachments : undefined,
                 songTitle: eventData.songTitle || null,
                 completed: Boolean(eventData.completed),
+                linkedToId: eventData.linkedToId || null,
+                // Type, status and the fields derived from them win over the raw values above.
+                ...typed,
             },
         });
         return this.mapCalendarEvent(createdEvent);
+    }
+    /**
+     * A link says "this item prepares for that one". It must point at another
+     * item in the same project, and never loop back (a feeds b feeds a).
+     */
+    async assertValidLink(projectId, selfId, targetId) {
+        if (selfId && targetId === selfId)
+            throw new Error('An item cannot be linked to itself');
+        let cursor = targetId;
+        for (let depth = 0; cursor && depth < 25; depth++) {
+            const row = await prisma_js_1.prisma.calendarEvent.findUnique({
+                where: { id: cursor },
+                select: { id: true, projectId: true, linkedToId: true },
+            });
+            if (!row || row.projectId !== projectId)
+                throw new Error('Linked item not found in this project');
+            if (selfId && row.linkedToId === selfId)
+                throw new Error('That link would loop back on itself');
+            cursor = row.linkedToId;
+        }
     }
     async batchAddCalendarEvents(userIdOrEmail, projectId, events) {
         const project = await prisma_js_1.prisma.project.findUnique({
@@ -763,6 +802,9 @@ class ProjectService {
             throw new Error('Project not found in database');
         const existingKeys = new Set(project.calendarEvents.map((e) => `${toIsoDate(e.date)}::${e.title.trim().toLowerCase()}`));
         const created = [];
+        // `ref` names let items in one batch point at each other before they have ids.
+        const idByRef = new Map();
+        const pendingLinks = [];
         for (const ev of events) {
             if (!ev.title?.trim() || !ev.date)
                 continue;
@@ -770,6 +812,7 @@ class ProjectService {
             if (existingKeys.has(key))
                 continue;
             existingKeys.add(key);
+            const typed = (0, calendar_fields_js_1.buildCalendarFields)({ ...ev, kind: ev.kind ?? (ev.itemType ? undefined : 'post') }, null, parseIsoDay);
             const row = await prisma_js_1.prisma.calendarEvent.create({
                 data: {
                     projectId: project.id,
@@ -791,9 +834,24 @@ class ProjectService {
                     attachments: ev.attachments ? ev.attachments : undefined,
                     songTitle: ev.songTitle || project.name,
                     completed: Boolean(ev.completed),
+                    ...typed,
                 },
             });
+            if (ev.ref)
+                idByRef.set(ev.ref, row.id);
+            if (ev.feedsRef)
+                pendingLinks.push({ id: row.id, ref: ev.feedsRef });
             created.push(this.mapCalendarEvent(row));
+        }
+        // Second pass: now every item has an id, wire up "prepares for" links.
+        for (const link of pendingLinks) {
+            const targetId = idByRef.get(link.ref);
+            if (!targetId || targetId === link.id)
+                continue;
+            const row = await prisma_js_1.prisma.calendarEvent.update({ where: { id: link.id }, data: { linkedToId: targetId } });
+            const at = created.findIndex((c) => c.id === link.id);
+            if (at >= 0)
+                created[at] = this.mapCalendarEvent(row);
         }
         return created;
     }
@@ -837,6 +895,13 @@ class ProjectService {
             data.attachments = updates.attachments ?? null;
         if (updates.completed !== undefined)
             data.completed = Boolean(updates.completed);
+        if (updates.linkedToId !== undefined) {
+            if (updates.linkedToId)
+                await this.assertValidLink(projectId, eventId, updates.linkedToId);
+            data.linkedToId = updates.linkedToId || null;
+        }
+        // Type, status and the fields derived from them win over the raw values above.
+        Object.assign(data, (0, calendar_fields_js_1.buildCalendarFields)(updates, existing, parseIsoDay));
         const updated = await prisma_js_1.prisma.calendarEvent.update({
             where: { id: eventId },
             data,
@@ -850,6 +915,8 @@ class ProjectService {
         if (!existing || existing.projectId !== projectId) {
             throw new Error('Calendar event not found in project');
         }
+        // Anything that was preparing for this item no longer has a target.
+        await prisma_js_1.prisma.calendarEvent.updateMany({ where: { linkedToId: eventId }, data: { linkedToId: null } });
         await prisma_js_1.prisma.calendarEvent.delete({
             where: { id: eventId },
         });

@@ -263,7 +263,7 @@ async function getCalendarEvents(req, res) {
 async function addCalendarEventToProject(req, res) {
     try {
         const projectId = String(req.params.id);
-        const { title, date, category, kind, platforms, caption, captions, why, time, timeZone, remind, isRelease, fromOndie, postedAt, attachments, songTitle, songId, completed, } = req.body;
+        const { title, date, category, kind, itemType, status, endDate, durationMin, location, people, checklist, priority, assignee, details, linkedToId, platforms, caption, captions, why, time, timeZone, remind, isRelease, fromOndie, postedAt, attachments, songTitle, songId, completed, } = req.body;
         const userIdentifier = req.user?.email || 'default_user';
         if (!title || !date) {
             res.status(400).json({ success: false, message: 'Event title and date are required' });
@@ -272,8 +272,19 @@ async function addCalendarEventToProject(req, res) {
         const event = await project_service_js_1.projectService.addCalendarEventToProject(userIdentifier, projectId, {
             title,
             date,
-            category: category || 'Content',
+            category,
             kind,
+            itemType,
+            status,
+            endDate,
+            durationMin,
+            location,
+            people,
+            checklist,
+            priority,
+            assignee,
+            details,
+            linkedToId,
             platforms,
             caption,
             captions,

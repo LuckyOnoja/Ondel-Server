@@ -8,6 +8,7 @@ const axios_1 = __importDefault(require("axios"));
 const prisma_js_1 = require("../../config/prisma.js");
 const env_js_1 = require("../../config/env.js");
 const spotify_service_js_1 = require("../../services/spotify.service.js");
+const calendar_types_js_1 = require("./calendar-types.js");
 const VALID_PLATFORMS = new Set(['instagram', 'tiktok', 'youtube', 'threads', 'x', 'spotify']);
 const VALID_KINDS = new Set(['post', 'video', 'conversation', 'ads', 'pitch']);
 function toIsoDate(value) {
@@ -45,25 +46,44 @@ function sanitizePlan(raw, todayIso, releaseIso) {
             : releaseIso || addDaysIso(todayIso, 7);
         if (date < todayIso)
             date = todayIso;
-        const kind = VALID_KINDS.has(item.kind) ? item.kind : 'post';
+        const rawType = typeof item.itemType === 'string' ? item.itemType.trim() : '';
+        const fallbackKind = VALID_KINDS.has(item.kind) ? item.kind : 'post';
+        const itemType = (0, calendar_types_js_1.isItemType)(rawType) ? rawType : (0, calendar_types_js_1.typeFromLegacyKind)(fallbackKind);
+        const derivedKind = calendar_types_js_1.ITEM_TYPES[itemType].kind;
+        const kind = derivedKind === 'release' ? 'post' : derivedKind;
+        const family = (0, calendar_types_js_1.familyOf)(itemType);
         const rawPlatforms = Array.isArray(item.platforms) ? item.platforms : [];
         const platforms = rawPlatforms
             .map((p) => String(p).toLowerCase().trim())
             .filter((p) => VALID_PLATFORMS.has(p));
+        // Only publishing items (and editorial pitches) need a default platform.
         if (platforms.length === 0) {
-            platforms.push(kind === 'pitch' ? 'spotify' : kind === 'video' ? 'tiktok' : 'instagram');
+            if (family === 'publish')
+                platforms.push(itemType === 'reel' || itemType === 'live' ? 'tiktok' : 'instagram');
+            else if (itemType === 'pitch')
+                platforms.push('spotify');
         }
         const why = typeof item.why === 'string' && item.why.trim()
             ? item.why.trim()
             : 'Scheduled to build momentum for your release.';
+        const dur = Number(item.durationMin);
+        const durationMin = Number.isFinite(dur) && dur > 0 ? Math.min(Math.round(dur), 24 * 60) : undefined;
+        const ref = typeof item.ref === 'string' && item.ref.trim() ? item.ref.trim().slice(0, 40) : undefined;
+        const feedsRef = typeof item.feedsRef === 'string' && item.feedsRef.trim() ? item.feedsRef.trim().slice(0, 40) : undefined;
         items.push({
             date,
             title,
             kind,
+            itemType,
             platforms: [...new Set(platforms)],
             why,
             ...(typeof item.caption === 'string' && item.caption.trim() ? { caption: item.caption.trim() } : {}),
             ...(typeof item.songTitle === 'string' && item.songTitle.trim() ? { songTitle: item.songTitle.trim().slice(0, 80) } : {}),
+            ...(durationMin ? { durationMin } : {}),
+            ...(typeof item.location === 'string' && item.location.trim() ? { location: item.location.trim().slice(0, 120) } : {}),
+            ...(typeof item.assignee === 'string' && item.assignee.trim() ? { assignee: item.assignee.trim().slice(0, 80) } : {}),
+            ...(ref ? { ref } : {}),
+            ...(feedsRef ? { feedsRef } : {}),
         });
     }
     items.sort((a, b) => a.date.localeCompare(b.date));
@@ -195,9 +215,15 @@ const DEEPSEEK_TOOLS = [
                                     type: 'string',
                                     description: 'Concise calendar chip title (ideally <= 42 chars), specific to this project/song.',
                                 },
+                                itemType: {
+                                    type: 'string',
+                                    enum: Object.keys(calendar_types_js_1.ITEM_TYPES),
+                                    description: 'Specific calendar item type. Use "film", "shoot", "edit", "write", "design", "record", or "rehearse" for prep work (NOT "post" or "reel"); "upload" or "deliver" for distributor/file deadlines; "pitch", "press", "followup", "creator", "collab" for outreach; "post", "reel", "story", "carousel", "live", "release" ONLY when publishing to a platform; "show", "party", "interview", "session", "meeting" for events; "ads", "budget" for paid promo; "reminder", "review", "milestone", "task" for reminders/check-ins.',
+                                },
                                 kind: {
                                     type: 'string',
                                     enum: ['post', 'video', 'conversation', 'ads', 'pitch'],
+                                    description: 'Coarse legacy kind matching itemType.',
                                 },
                                 platforms: {
                                     type: 'array',
@@ -205,7 +231,7 @@ const DEEPSEEK_TOOLS = [
                                         type: 'string',
                                         enum: ['instagram', 'tiktok', 'youtube', 'threads', 'x', 'spotify'],
                                     },
-                                    description: 'Target platforms. Use ["spotify"] for editorial pitches.',
+                                    description: 'Target platforms for publishing/pitch/ads items. Leave empty [] for non-publishing work like filming, editing, distributor upload, or rehearsals.',
                                 },
                                 why: {
                                     type: 'string',
@@ -213,14 +239,26 @@ const DEEPSEEK_TOOLS = [
                                 },
                                 caption: {
                                     type: 'string',
-                                    description: 'Optional short draft caption or pitch angle the artist can edit.',
+                                    description: 'Optional short draft caption (only for publishing items).',
+                                },
+                                durationMin: {
+                                    type: 'integer',
+                                    description: 'Optional estimated duration in minutes for filming, shoots, editing, sessions, or events.',
+                                },
+                                ref: {
+                                    type: 'string',
+                                    description: 'Optional short unique key (e.g. "teaser-reel") so earlier prep items can link to this item via feedsRef.',
+                                },
+                                feedsRef: {
+                                    type: 'string',
+                                    description: 'Optional ref of the later item this prep step prepares for (e.g. a "film" item with feedsRef: "teaser-reel").',
                                 },
                                 songTitle: {
                                     type: 'string',
                                     description: 'Optional: for a multi-song project (EP/album), the exact song title from the tracklist this item focuses on (omit for whole-project moments).',
                                 },
                             },
-                            required: ['date', 'title', 'kind', 'platforms', 'why'],
+                            required: ['date', 'title', 'itemType', 'why'],
                         },
                     },
                 },
@@ -515,10 +553,12 @@ class OndieService {
                 : `Multi-song project with ${trackList.length} tracks in the Vault (${trackList.length >= 7 ? 'album-sized' : 'EP / multi-track project'})`;
         const calendarSummary = project.calendarEvents.map((e) => {
             const d = toIsoDate(e.date);
+            const t = e.itemType || e.kind || 'post';
             const plats = e.platforms?.length ? ` [${e.platforms.join(', ')}]` : '';
             const songNote = e.songTitle && e.songTitle !== project.name ? ` (song: ${e.songTitle})` : '';
-            const status = e.postedAt || e.completed ? ' (done)' : '';
-            return `- ${d}: ${e.title}${songNote}${plats}${status}`;
+            const ownerNote = e.assignee ? ` · owner: ${e.assignee}` : '';
+            const status = e.status === 'done' || e.postedAt || e.completed ? ' (done)' : e.status === 'inProgress' ? ' (in progress)' : e.status === 'skipped' ? ' (skipped)' : '';
+            return `- ${d} (${t}): ${e.title}${songNote}${plats}${ownerNote}${status}`;
         });
         const hasMaster = trackList.length > 0;
         const hasCover = project.vaultItems.some((v) => v.type === 'artwork' || roles[v.fileUrl || v.id] === 'cover');
@@ -563,10 +603,11 @@ HOW TO RESPOND:
 4. WHEN THE ARTIST ASKS TO PLAN THEIR RELEASE, SCHEDULE, ROLLOUT, OR RELEASE WEEK (or asks to revise a proposed plan):
    - Call the \`propose_release_plan\` tool with 8–16 concrete, dated items anchored to ${releaseIso || `a recommended release window starting after ${todayIso}`}.
    - Every item date MUST be on or after ${todayIso}.
-   - If the release date is at least 7 days away, include a Spotify editorial pitch (kind: "pitch", platforms: ["spotify"]) at least 7 days before release, and a Countdown Page setup 7+ days before release.
-   - Include a Release Day item on ${releaseIso || 'the target release day'} (if not already covered).
+   - SEPARATE PREP WORK FROM PUBLISHING: do NOT label filming, shooting, editing, designing cover art, or uploading to a distributor as "post" or "reel". Use the real \`itemType\` (e.g., \`film\`, \`edit\`, \`design\`, \`upload\`, \`deliver\`, \`pitch\`, \`creator\`, \`followup\`, \`ads\`, \`review\`) and link prep steps to the publishing item they prepare for using \`ref\` + \`feedsRef\` (always scheduled BEFORE the publish day!).
+   - If the release date is at least 7 days away, include a Spotify editorial pitch (itemType: "pitch", platforms: ["spotify"]) at least 7 days before release, and a Countdown Page setup 7+ days before release.
+   - Include a Release Day item (itemType: "release") on ${releaseIso || 'the target release day'} (if not already covered).
    - Never duplicate items already in EXISTING CALENDAR EVENTS.
-   - Tailor tasks to what is actually in or missing from their Vault (e.g., if cover art or stems are missing, remind them or schedule prep; if multiple songs exist, reference the real tracks!).
+   - Tailor tasks to what is actually in or missing from their Vault (e.g., if cover art or stems are missing, schedule \`design\` or \`deliver\` prep; if multiple songs exist, reference the real tracks!).
    - After calling \`propose_release_plan\`, give a brief 2-3 sentence overview explaining how the plan fits "${project.name}" and tell the artist they can edit any item below or reply to tweak it before clicking Add to calendar.
 5. DAILY CONTENT IDEAS & SETUP COACHING FLOW:
    - If this is a multi-song project (2+ tracks) and the artist hasn't specified which song (or the whole project) yet, ask them which track they want to promote today alongside its vibe.
